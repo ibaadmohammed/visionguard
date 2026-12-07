@@ -92,11 +92,17 @@ async function prepareImage(input) {
 
   context.drawImage(input, 0, 0, width, height)
 
-  return await RawImage.fromBlob(
-  await new Promise(resolve => {
-    canvas.toBlob(resolve, 'image/png')
-  })
-)
+ const blob = await new Promise((resolve, reject) => {
+  canvas.toBlob(result => {
+    if (result) {
+      resolve(result)
+    } else {
+      reject(new Error('Failed to convert canvas to image.'))
+    }
+  }, 'image/png')
+})
+
+return await RawImage.fromBlob(blob)
 }
 
 // --------------------------------------------------
