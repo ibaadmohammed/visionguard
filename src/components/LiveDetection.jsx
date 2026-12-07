@@ -8,7 +8,6 @@ import {
 } from '../utils/services/yolo.js'
 import TrackingAnalytics from './TrackingAnalytics'
 
-
 export default function LiveDetection() {
   const videoRef = useRef(null)
   const canvasRef = useRef(null)
@@ -35,21 +34,28 @@ export default function LiveDetection() {
     thresholdRef.current = threshold
   }, [threshold])
 
+  // ---------------------------------------------
+  // YOLO MODEL LOADER
+  // ---------------------------------------------
+
   async function loadYolo() {
-  setStatus('Loading YOLOv10s...')
+    setStatus('Loading YOLOv10s...')
 
-  try {
-    await loadYoloModel()
-    return true
-  } catch (err) {
-    throw new Error(
-      `YOLOv10s failed to load: ${err?.message || 'Unknown error'}`
-    )
+    try {
+      await loadYoloModel()
+      return true
+    } catch (err) {
+      throw new Error(
+        `YOLOv10s failed to load: ${err?.message || 'Unknown error'}`
+      )
+    }
   }
-}
 
+  // ---------------------------------------------
+  // COCO-SSD MODEL LOADER
+  // ---------------------------------------------
 
-async function loadCoco() {
+  async function loadCoco() {
     if (cocoRef.current) return cocoRef.current
 
     setStatus('Loading COCO-SSD...')
@@ -76,7 +82,9 @@ async function loadCoco() {
     }
   }
 
-
+  // ---------------------------------------------
+  // DRAW DETECTION BOXES
+  // ---------------------------------------------
 
   function drawDetections(results, width, height) {
     const canvas = canvasRef.current
@@ -125,6 +133,10 @@ async function loadCoco() {
     })
   }
 
+  // ---------------------------------------------
+  // START CAMERA
+  // ---------------------------------------------
+
   async function startCamera() {
     try {
       setError('')
@@ -148,6 +160,11 @@ async function loadCoco() {
       streamRef.current = stream
 
       const video = videoRef.current
+
+      if (!video) {
+        throw new Error('Video element is unavailable.')
+      }
+
       video.srcObject = stream
 
       await video.play()
@@ -157,6 +174,7 @@ async function loadCoco() {
       setFps(0)
       setInferenceTime(0)
       setTrackingFrame(0)
+
       setTrackingSession(previous => previous + 1)
       setRunning(true)
       setStatus('Camera started')
@@ -168,6 +186,10 @@ async function loadCoco() {
       setLoading(false)
     }
   }
+
+  // ---------------------------------------------
+  // STOP CAMERA
+  // ---------------------------------------------
 
   function stopCamera() {
     setRunning(false)
@@ -189,6 +211,7 @@ async function loadCoco() {
 
     if (canvasRef.current) {
       const ctx = canvasRef.current.getContext('2d')
+
       ctx?.clearRect(
         0,
         0,
@@ -198,12 +221,17 @@ async function loadCoco() {
     }
 
     busyRef.current = false
+
     setDetections([])
     setClassCounts({})
     setFps(0)
     setInferenceTime(0)
     setStatus('Camera is stopped')
   }
+
+  // ---------------------------------------------
+  // LIVE DETECTION ENGINE
+  // ---------------------------------------------
 
   useEffect(() => {
     if (!running) return
@@ -228,7 +256,7 @@ async function loadCoco() {
         return
       }
 
-      // Limit inference frequency to avoid overloading the browser.
+      // Limit inference frequency.
       const now = performance.now()
 
       if (now - lastInference < 100) {
@@ -242,18 +270,16 @@ async function loadCoco() {
       try {
         const start = performance.now()
         const confidence = thresholdRef.current / 100
+
         let results = []
 
+        // YOLOv10s INFERENCE
         if (selectedModel === 'yolo') {
-          const model = await loadYolo()
-const predictions = await model(video, {
-  threshold: confidence,
-  percentage: false
-})
-await loadYolo()
+          results = await detectWithYolo(video, confidence)
+        }
 
-results = await detectWithYolo(video, confidence)
-        } else {
+        // COCO-SSD INFERENCE
+        else {
           const model = await loadCoco()
 
           const predictions = await model.detect(
@@ -280,6 +306,7 @@ results = await detectWithYolo(video, confidence)
 
         if (cancelled) return
 
+        // Draw bounding boxes.
         drawDetections(
           results,
           video.videoWidth,
@@ -290,6 +317,7 @@ results = await detectWithYolo(video, confidence)
         setTrackingFrame(previous => previous + 1)
         setInferenceTime(elapsed)
 
+        // Object counters.
         const counts = {}
 
         results.forEach(item => {
@@ -298,6 +326,7 @@ results = await detectWithYolo(video, confidence)
 
         setClassCounts(counts)
 
+        // FPS calculation.
         frameCount++
 
         const currentTime = performance.now()
@@ -316,10 +345,12 @@ results = await detectWithYolo(video, confidence)
         setStatus(
           `${selectedModel === 'yolo' ? 'YOLOv10s' : 'COCO-SSD'} running`
         )
+
       } catch (err) {
         if (!cancelled) {
           setError(err?.message || 'Live detection failed.')
           setStatus('Detection error')
+          console.error('Live detection error:', err)
         }
       } finally {
         busyRef.current = false
@@ -329,6 +360,10 @@ results = await detectWithYolo(video, confidence)
         }
       }
     }
+
+    // -------------------------------------------
+    // MODEL INITIALIZATION
+    // -------------------------------------------
 
     async function initialize() {
       try {
@@ -343,15 +378,21 @@ results = await detectWithYolo(video, confidence)
 
         if (!cancelled) {
           setStatus('Live detection active')
-          animationRef.current = requestAnimationFrame(processFrame)
+
+          animationRef.current =
+            requestAnimationFrame(processFrame)
         }
+
       } catch (err) {
         if (!cancelled) {
           setError(err?.message || 'Model initialization failed.')
           setStatus('Model loading failed')
+          console.error('Model initialization error:', err)
         }
       } finally {
-        if (!cancelled) setLoading(false)
+        if (!cancelled) {
+          setLoading(false)
+        }
       }
     }
 
@@ -369,6 +410,10 @@ results = await detectWithYolo(video, confidence)
     }
   }, [running, selectedModel])
 
+  // ---------------------------------------------
+  // COMPONENT CLEANUP
+  // ---------------------------------------------
+
   useEffect(() => {
     return () => {
       if (animationRef.current) {
@@ -379,8 +424,13 @@ results = await detectWithYolo(video, confidence)
     }
   }, [])
 
+  // ---------------------------------------------
+  // UI
+  // ---------------------------------------------
+
   return (
     <section className="mt-8 rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-6">
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-orange-400">
@@ -404,6 +454,8 @@ results = await detectWithYolo(video, confidence)
           ● {status}
         </span>
       </div>
+
+      {/* MODEL AND CONFIDENCE SETTINGS */}
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
         <div>
@@ -445,7 +497,10 @@ results = await detectWithYolo(video, confidence)
         </div>
       </div>
 
+      {/* WEBCAM PREVIEW */}
+
       <div className="relative mt-6 flex min-h-[280px] items-center justify-center overflow-hidden rounded-xl border border-slate-700 bg-black">
+
         <video
           ref={videoRef}
           autoPlay
@@ -466,9 +521,11 @@ results = await detectWithYolo(video, confidence)
         {!running && (
           <div className="p-8 text-center">
             <div className="text-5xl">📷</div>
+
             <p className="mt-4 font-semibold">
               Your webcam preview will appear here
             </p>
+
             <p className="mt-2 text-sm text-slate-500">
               Allow camera permission to begin live detection.
             </p>
@@ -476,20 +533,27 @@ results = await detectWithYolo(video, confidence)
         )}
       </div>
 
+      {/* ERROR DISPLAY */}
+
       {error && (
         <p className="mt-4 rounded-xl bg-rose-400/10 p-3 text-sm text-rose-300">
           {error}
         </p>
       )}
 
+      {/* CAMERA CONTROLS */}
+
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
+
         <button
           type="button"
           onClick={startCamera}
           disabled={running || loading}
           className="rounded-xl bg-orange-400 py-3 font-bold text-slate-950 transition hover:bg-orange-300 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          {loading && !running ? 'Loading model...' : '▶ Start live detection'}
+          {loading && !running
+            ? 'Loading model...'
+            : '▶ Start live detection'}
         </button>
 
         <button
@@ -502,9 +566,13 @@ results = await detectWithYolo(video, confidence)
         </button>
       </div>
 
+      {/* PERFORMANCE METRICS */}
+
       <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+
         <div className="rounded-xl bg-slate-950 p-4">
           <p className="text-xs text-slate-400">Live FPS</p>
+
           <p className="mt-2 text-2xl font-bold text-emerald-300">
             {fps}
           </p>
@@ -512,6 +580,7 @@ results = await detectWithYolo(video, confidence)
 
         <div className="rounded-xl bg-slate-950 p-4">
           <p className="text-xs text-slate-400">Inference time</p>
+
           <p className="mt-2 text-2xl font-bold text-orange-300">
             {inferenceTime.toFixed(1)} ms
           </p>
@@ -519,6 +588,7 @@ results = await detectWithYolo(video, confidence)
 
         <div className="rounded-xl bg-slate-950 p-4">
           <p className="text-xs text-slate-400">Objects detected</p>
+
           <p className="mt-2 text-2xl font-bold text-sky-300">
             {detections.length}
           </p>
@@ -526,11 +596,14 @@ results = await detectWithYolo(video, confidence)
 
         <div className="rounded-xl bg-slate-950 p-4">
           <p className="text-xs text-slate-400">Object classes</p>
+
           <p className="mt-2 text-2xl font-bold text-violet-300">
             {Object.keys(classCounts).length}
           </p>
         </div>
       </div>
+
+      {/* LIVE OBJECT COUNTERS */}
 
       <div className="mt-6">
         <h3 className="font-semibold">Live object counters</h3>
@@ -543,6 +616,7 @@ results = await detectWithYolo(video, confidence)
                 className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
               >
                 <span className="capitalize">{name}</span>
+
                 <span className="ml-2 font-bold text-orange-300">
                   {count}
                 </span>
@@ -556,16 +630,22 @@ results = await detectWithYolo(video, confidence)
         )}
       </div>
 
+      {/* CURRENT FRAME DETECTIONS */}
+
       <div className="mt-6">
         <h3 className="font-semibold">Current frame detections</h3>
 
         <div className="mt-3 max-h-60 space-y-2 overflow-y-auto">
+
           {detections.map((item, index) => (
             <div
               key={`${item.class}-${index}`}
               className="flex items-center justify-between rounded-lg bg-slate-950 p-3 text-sm"
             >
-              <span className="capitalize">{item.class}</span>
+              <span className="capitalize">
+                {item.class}
+              </span>
+
               <span className="font-semibold text-emerald-300">
                 {(item.score * 100).toFixed(1)}%
               </span>
@@ -579,14 +659,18 @@ results = await detectWithYolo(video, confidence)
           )}
         </div>
       </div>
+
+      {/* TRACKING ANALYTICS */}
+
       <TrackingAnalytics
-  key={trackingSession}
-  detections={detections}
-  frameKey={trackingFrame}
-  videoWidth={videoRef.current?.videoWidth || 1280}
-  videoHeight={videoRef.current?.videoHeight || 720}
-  active={running}
-/>
+        key={trackingSession}
+        detections={detections}
+        frameKey={trackingFrame}
+        videoWidth={videoRef.current?.videoWidth || 1280}
+        videoHeight={videoRef.current?.videoHeight || 720}
+        active={running}
+      />
+
     </section>
   )
 }
